@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BiasTrack — Multi-Asset Trading Bias Tracker</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <!-- 4H Auto-Update Settings Modal -->
+  <div id="sync-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4 fade-up">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold">4-Hour Auto-Update</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Aligned to UTC 4H candle closes (00, 04, 08, 12, 16, 20 UTC)</p>
+        </div>
+        <button id="close-sync-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+        <div>
+          <div class="text-xs font-semibold">Auto-Refresh Timer</div>
+          <div id="sync-next-run-text" class="text-[11px] text-slate-500 dark:text-slate-400">Next run in --:--:--</div>
+        </div>
+        <button id="toggle-auto-sync-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-600 text-white">Enabled</button>
+      </div>
+
+      <div class="space-y-1.5">
+        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300">Update Schedule</label>
+        <select id="sync-interval-select" class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:border-emerald-500">
+          <option value="240">Every 4 Hours (UTC 4H Close)</option>
+          <option value="60">Every 1 Hour (UTC H1 Close)</option>
+          <option value="15">Every 15 Minutes (Testing)</option>
+        </select>
+      </div>
+
+      <div class="space-y-1.5">
+        <label class="block text-xs font-medium text-slate-600 dark:text-slate-300">Twelve Data API Key <span class="text-slate-400 font-normal">(optional, for live Forex/Metals 4H candles)</span></label>
+        <input id="sync-api-key" type="password" placeholder="Paste your free key for live FX candle updates..."
+          class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono focus:outline-none focus:border-emerald-500" />
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+          Without a key, Crypto assets still check live 24h direction via CoinGecko when reachable, and Forex/Metals stay manual.
+        </p>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold text-slate-600 dark:text-slate-300">Recent Refresh Log</div>
+        <div id="sync-log-list" class="max-h-28 overflow-y-auto scroll-thin space-y-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+          <div>No refreshes logged yet.</div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="sync-run-now-btn" class="px-3.5 py-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-500/20 transition">Run Update Now</button>
+        <button id="save-sync-settings-btn" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold transition">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .scroll-thin::-webkit-scrollbar { height: 5px; width: 6px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: rgba(100,116,139,0.4); border-radius: 9999px; }
+    .bias-btn {
+      user-select: none;
+      transition: transform 0.08s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .bias-btn:active { transform: scale(0.94); }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-up { animation: fadeUp 0.2s ease-out forwards; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#090d14] dark:text-slate-100 min-h-screen transition-colors duration-200 overflow-x-hidden">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-xs w-full px-4 sm:px-0 pointer-events-none"></div>
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-[#090d14]/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-emerald-600 dark:bg-emerald-500 flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="compass" class="w-4 h-4 text-white dark:text-slate-950"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="font-bold text-sm sm:text-base tracking-tight leading-none flex items-center gap-1.5">
+            BiasTrack
+            <span class="hidden sm:inline-block text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">Multi-Asset</span>
+          </div>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">Click any timeframe cell to cycle bias</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="sync-status-btn" title="4-hour auto-update settings" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono font-semibold hover:bg-emerald-500/20 transition">
+          <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span class="hidden md:inline">4H:</span>
+          <span id="countdown-label">--:--:--</span>
+        </button>
+        <button id="manual-refresh-btn" title="Refresh now" class="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="refresh-cw" id="refresh-icon" class="w-4 h-4"></i>
+        </button>
+        <button id="theme-toggle-btn" title="Toggle light/dark mode" class="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+          <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+        </button>
+        <button id="export-btn" title="Export CSV / JSON" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          Export
+        </button>
+        <button id="add-asset-btn" class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold transition shadow-sm">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Add Asset</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+
+    <!-- Compact Summary & Distribution Strip -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4">
+          <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Tracked Assets</div>
+          <div id="stat-total" class="text-2xl font-bold font-mono mt-1">0</div>
+          <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5"><span id="stat-starred">0</span> starred</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4">
+          <div class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Bullish Bias</div>
+          <div id="stat-bull" class="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">0</div>
+          <div id="stat-bull-pct" class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">0% of list</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4">
+          <div class="text-[11px] font-medium text-rose-600 dark:text-rose-400">Bearish Bias</div>
+          <div id="stat-bear" class="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">0</div>
+          <div id="stat-bear-pct" class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">0% of list</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4">
+          <div class="text-[11px] font-medium text-amber-600 dark:text-amber-400">Aligned (A+)</div>
+          <div id="stat-aligned" class="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">0</div>
+          <div class="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">M·W·D agreed</div>
+        </div>
+      </div>
+
+      <!-- Mini Bias Chart -->
+      <div class="lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 flex items-center gap-4">
+        <div class="relative h-20 w-20 shrink-0">
+          <canvas id="bias-donut-chart"></canvas>
+        </div>
+        <div class="min-w-0 flex-1 space-y-1.5 text-xs">
+          <div class="font-semibold text-slate-800 dark:text-slate-200">Bias Distribution</div>
+          <div class="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Bullish</span>
+            <span id="legend-bull" class="font-mono font-medium text-slate-800 dark:text-slate-200">0</span>
+          </div>
+          <div class="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Bearish</span>
+            <span id="legend-bear" class="font-mono font-medium text-slate-800 dark:text-slate-200">0</span>
+          </div>
+          <div class="flex items-center justify-between text-slate-500 dark:text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-slate-400"></span>Mixed / Range</span>
+            <span id="legend-mixed" class="font-mono font-medium text-slate-800 dark:text-slate-200">0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Controls: Category Tabs + Search + Filter + View Toggle -->
+    <section class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-3.5 space-y-3">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <!-- Category Tabs -->
+        <div id="category-tabs" class="flex items-center gap-1 overflow-x-auto scroll-thin pb-1 md:pb-0">
+          <button data-cat="All" class="cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition">All</button>
+          <button data-cat="Starred" class="cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1">
+            <i data-lucide="star" class="w-3 h-3"></i> Starred
+          </button>
+          <button data-cat="Forex" class="cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition">Forex</button>
+          <button data-cat="Metals" class="cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition">Metals</button>
+          <button data-cat="Indices" class="cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition">Indices</button>
+          <button data-cat="Crypto" class="cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition">Crypto</button>
+          <button data-cat="Other" class="cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition">Other</button>
+        </div>
+
+        <!-- Search & View Controls -->
+        <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          <div class="relative flex-1 sm:w-48">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="search-input" type="text" placeholder="Search pair or note..."
+              class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:border-emerald-500" />
+          </div>
+          <select id="bias-filter" class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:border-emerald-500">
+            <option value="ALL">All Bias</option>
+            <option value="ALIGNED">A+ Aligned (M·W·D)</option>
+            <option value="BULL">Bullish Only</option>
+            <option value="BEAR">Bearish Only</option>
+            <option value="MIXED">Mixed / Range</option>
+          </select>
+          <div class="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-950">
+            <button id="view-table-btn" title="Table view" class="p-1.5 rounded-md transition">
+              <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+            </button>
+            <button id="view-cards-btn" title="Card view" class="p-1.5 rounded-md transition">
+              <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtle Legend -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="font-medium text-slate-600 dark:text-slate-300">Click cell to cycle:</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>BULL</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>BEAR</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>RANGE</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-slate-400"></span>UNSET</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <button id="import-trigger-btn" class="hover:text-emerald-500 transition inline-flex items-center gap-1">
+            <i data-lucide="upload" class="w-3 h-3"></i> Import JSON
+          </button>
+          <input id="import-file-input" type="file" accept=".json" class="hidden" />
+          <button id="reset-btn" class="hover:text-rose-500 transition">Reset Defaults</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TABLE VIEW -->
+    <section id="table-container" class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 overflow-hidden fade-up">
+      <div class="overflow-x-auto scroll-thin">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 dark:bg-slate-950/70 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
+            <tr>
+              <th class="py-3 px-4 w-8"></th>
+              <th class="py-3 px-2">Asset</th>
+              <th class="py-3 px-2 text-center">Monthly</th>
+              <th class="py-3 px-2 text-center">Weekly</th>
+              <th class="py-3 px-2 text-center">Daily</th>
+              <th class="py-3 px-2 text-center">H4</th>
+              <th class="py-3 px-2 text-center">H1</th>
+              <th class="py-3 px-3">Overall Bias</th>
+              <th class="py-3 px-3 hidden xl:table-cell">Key Level / Notes</th>
+              <th class="py-3 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tracker-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+        </table>
+      </div>
+      <div id="empty-state" class="hidden py-12 px-4 text-center">
+        <div class="text-sm font-medium text-slate-500 dark:text-slate-400">No assets match your current filter.</div>
+        <button id="empty-clear-btn" class="mt-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">Clear filters</button>
+      </div>
+    </section>
+
+    <!-- CARD VIEW -->
+    <section id="cards-container" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 fade-up"></section>
+
+    <footer class="pt-4 pb-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+      <span id="sync-footer-note">Auto-update scheduled every 4 hours (UTC candle close). Changes auto-save in your browser.</span>
+      <div class="flex items-center gap-3">
+        <span id="last-sync-label">Last sync: Not yet</span>
+        <span id="last-saved-label">Ready</span>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Add / Edit Asset Modal -->
+  <div id="asset-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4 fade-up">
+      <div class="flex items-center justify-between">
+        <h2 id="modal-title" class="text-base font-bold">Add Asset to Watchlist</h2>
+        <button id="close-asset-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="asset-form" class="space-y-3.5">
+        <input id="edit-id" type="hidden" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Symbol</label>
+            <input id="field-symbol" type="text" required placeholder="e.g. EUR/NZD"
+              class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono uppercase focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Asset Class</label>
+            <select id="field-category" class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:border-emerald-500">
+              <option value="Forex">Forex</option>
+              <option value="Metals">Metals</option>
+              <option value="Indices">Indices</option>
+              <option value="Crypto">Crypto</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Label / Name (optional)</label>
+          <input id="field-name" type="text" placeholder="e.g. Euro / New Zealand Dollar"
+            class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Timeframe Bias</label>
+          <div class="grid grid-cols-5 gap-1.5 text-center">
+            <div>
+              <span class="block text-[10px] text-slate-400 mb-1">M</span>
+              <select id="field-M" class="w-full px-1 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-[11px]">
+                <option value="BULL">BULL</option><option value="BEAR">BEAR</option><option value="RANGE">RNG</option><option value="NONE">—</option>
+              </select>
+            </div>
+            <div>
+              <span class="block text-[10px] text-slate-400 mb-1">W</span>
+              <select id="field-W" class="w-full px-1 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-[11px]">
+                <option value="BULL">BULL</option><option value="BEAR">BEAR</option><option value="RANGE">RNG</option><option value="NONE">—</option>
+              </select>
+            </div>
+            <div>
+              <span class="block text-[10px] text-slate-400 mb-1">D</span>
+              <select id="field-D" class="w-full px-1 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-[11px]">
+                <option value="BULL">BULL</option><option value="BEAR">BEAR</option><option value="RANGE">RNG</option><option value="NONE">—</option>
+              </select>
+            </div>
+            <div>
+              <span class="block text-[10px] text-slate-400 mb-1">H4</span>
+              <select id="field-H4" class="w-full px-1 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-[11px]">
+                <option value="BULL">BULL</option><option value="BEAR">BEAR</option><option value="RANGE">RNG</option><option value="NONE">—</option>
+              </select>
+            </div>
+            <div>
+              <span class="block text-[10px] text-slate-400 mb-1">H1</span>
+              <select id="field-H1" class="w-full px-1 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-[11px]">
+                <option value="BULL">BULL</option><option value="BEAR">BEAR</option><option value="RANGE">RNG</option><option value="NONE">—</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Key Level / Bias Notes</label>
+          <textarea id="field-notes" rows="2" placeholder="e.g. Waiting for weekly high sweep or D1 body close..."
+            class="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs focus:outline-none focus:border-emerald-500"></textarea>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" id="cancel-asset-modal" class="px-3.5 py-2 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold transition">Save Asset</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Export Modal -->
+  <div id="export-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-3 fade-up">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold">Export Watchlist</h2>
+        <button id="close-export-modal" class="p-1 rounded text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">Download your current bias matrix for backup or review.</p>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button id="do-export-csv" class="py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-500"></i> CSV File
+        </button>
+        <button id="do-export-json" class="py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+          <i data-lucide="braces" class="w-4 h-4 text-sky-500"></i> JSON Backup
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Reset Modal -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xl space-y-3 fade-up">
+      <h2 class="text-sm font-bold">Reset to Default Watchlist?</h2>
+      <p class="text-xs text-slate-500 dark:text-slate-400">This replaces your current assets and bias selections with the starter multi-asset list.</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="cancel-reset-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Cancel</button>
+        <button id="confirm-reset-btn" class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'biastrack_v1_data';
+    const THEME_KEY = 'biastrack_v1_theme';
+    const CYCLE_ORDER = ['BULL', 'BEAR', 'RANGE', 'NONE'];
+    const TFS = ['M', 'W', 'D', 'H4', 'H1'];
+
+    const DEFAULT_ASSETS = [
+      // Forex Majors & Crosses
+      { id: 'eurusd', symbol: 'EUR/USD', name: 'Euro / US Dollar', category: 'Forex', starred: true, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'gbpusd', symbol: 'GBP/USD', name: 'British Pound / US Dollar', category: 'Forex', starred: true, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'usdjpy', symbol: 'USD/JPY', name: 'US Dollar / Japanese Yen', category: 'Forex', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'usdchf', symbol: 'USD/CHF', name: 'US Dollar / Swiss Franc', category: 'Forex', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'audusd', symbol: 'AUD/USD', name: 'Australian Dollar / US Dollar', category: 'Forex', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'usdcad', symbol: 'USD/CAD', name: 'US Dollar / Canadian Dollar', category: 'Forex', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'nzdusd', symbol: 'NZD/USD', name: 'New Zealand Dollar / US Dollar', category: 'Forex', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'eurgbp', symbol: 'EUR/GBP', name: 'Euro / British Pound', category: 'Forex', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'eurjpy', symbol: 'EUR/JPY', name: 'Euro / Japanese Yen', category: 'Forex', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'gbpjpy', symbol: 'GBP/JPY', name: 'British Pound / Japanese Yen', category: 'Forex', starred: true, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      // Metals & Commodities
+      { id: 'xauusd', symbol: 'XAU/USD', name: 'Gold Spot', category: 'Metals', starred: true, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'xagusd', symbol: 'XAG/USD', name: 'Silver Spot', category: 'Metals', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'usoil', symbol: 'USOIL', name: 'WTI Crude Oil', category: 'Other', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      // Indices
+      { id: 'nas100', symbol: 'NAS100', name: 'Nasdaq 100', category: 'Indices', starred: true, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'us30', symbol: 'US30', name: 'Dow Jones 30', category: 'Indices', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'spx500', symbol: 'SPX500', name: 'S&P 500', category: 'Indices', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'ger40', symbol: 'GER40', name: 'DAX 40', category: 'Indices', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      // Crypto
+      { id: 'btcusd', symbol: 'BTC/USD', name: 'Bitcoin', category: 'Crypto', starred: true, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'ethusd', symbol: 'ETH/USD', name: 'Ethereum', category: 'Crypto', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' },
+      { id: 'solusd', symbol: 'SOL/USD', name: 'Solana', category: 'Crypto', starred: false, M: 'NONE', W: 'NONE', D: 'NONE', H4: 'NONE', H1: 'NONE', notes: '' }
+    ];
+
+    function cloneDefaults() {
+      return DEFAULT_ASSETS.map(a => ({ ...a, updatedAt: '' }));
+    }
+
+    function loadAssets() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return cloneDefaults();
+    }
+
+    function saveAssets() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.assets));
+        const now = new Date();
+        document.getElementById('last-saved-label').textContent = `Saved ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      } catch (e) {
+        document.getElementById('last-saved-label').textContent = 'Session only';
+      }
+    }
+
+    const state = {
+      assets: loadAssets(),
+      category: 'All',
+      search: '',
+      biasFilter: 'ALL',
+      viewMode: 'table' // 'table' | 'cards'
+    };
+
+    let donutChart = null;
+
+    // ---------- Bias Calculation ----------
+    function computeBias(asset) {
+      const weights = { M: 3, W: 2, D: 2, H4: 1, H1: 1 };
+      let bullScore = 0, bearScore = 0, setWeight = 0;
+      TFS.forEach(tf => {
+        const v = asset[tf];
+        if (v === 'BULL') { bullScore += weights[tf]; setWeight += weights[tf]; }
+        else if (v === 'BEAR') { bearScore += weights[tf]; setWeight += weights[tf]; }
+        else if (v === 'RANGE') { setWeight += weights[tf]; }
+      });
+
+      const htf = [asset.M, asset.W, asset.D];
+      const htfBull = htf.every(x => x === 'BULL');
+      const htfBear = htf.every(x => x === 'BEAR');
+      const aligned = htfBull || htfBear;
+
+      if (setWeight === 0) return { label: 'UNSET', key: 'MIXED', aligned: false, cls: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700' };
+      if (htfBull) return { label: 'STRONG BULL', key: 'BULL', aligned: true, cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35' };
+      if (htfBear) return { label: 'STRONG BEAR', key: 'BEAR', aligned: true, cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35' };
+
+      const net = bullScore - bearScore;
+      const ratio = net / setWeight;
+      if (ratio >= 0.35) return { label: 'BULLISH', key: 'BULL', aligned: false, cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25' };
+      if (ratio <= -0.35) return { label: 'BEARISH', key: 'BEAR', aligned: false, cls: 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/25' };
+      return { label: 'MIXED', key: 'MIXED', aligned: false, cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25' };
+    }
+
+    function cellButtonHtml(assetId, tf, value) {
+      let label = '—', cls = 'bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-900 dark:text-slate-600 dark:border-slate-800 hover:border-slate-400';
+      if (value === 'BULL') {
+        label = '▲ BULL';
+        cls = 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-400 hover:bg-emerald-500/25';
+      } else if (value === 'BEAR') {
+        label = '▼ BEAR';
+        cls = 'bg-rose-500/15 text-rose-700 border-rose-500/30 dark:text-rose-400 hover:bg-rose-500/25';
+      } else if (value === 'RANGE') {
+        label = '● RNG';
+        cls = 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:text-amber-300 hover:bg-amber-500/25';
+      }
+      return `<button data-cycle-id="${assetId}" data-cycle-tf="${tf}" class="bias-btn w-[66px] py-1.5 rounded-md border font-mono text-[10px] font-bold tracking-tight ${cls}">${label}</button>`;
+    }
+
+    function showToast(msg, type = 'success') {
+      const wrap = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const cls = type === 'error'
+        ? 'bg-rose-600 text-white'
+        : type === 'info'
+          ? 'bg-slate-800 text-white dark:bg-slate-700'
+          : 'bg-emerald-600 text-white';
+      el.className = `pointer-events-auto px-3.5 py-2.5 rounded-lg shadow-lg text-xs font-medium fade-up ${cls}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 250); }, 2400);
+    }
+
+    function getFilteredAssets() {
+      const q = state.search.trim().toLowerCase();
+      return state.assets
+        .filter(a => {
+          if (state.category === 'Starred' && !a.starred) return false;
+          if (state.category !== 'All' && state.category !== 'Starred' && a.category !== state.category) return false;
+          if (q && !a.symbol.toLowerCase().includes(q) && !(a.name || '').toLowerCase().includes(q) && !(a.notes || '').toLowerCase().includes(q)) return false;
+          const b = computeBias(a);
+          if (state.biasFilter === 'ALIGNED' && !b.aligned) return false;
+          if (state.biasFilter === 'BULL' && b.key !== 'BULL') return false;
+          if (state.biasFilter === 'BEAR' && b.key !== 'BEAR') return false;
+          if (state.biasFilter === 'MIXED' && b.key !== 'MIXED') return false;
+          return true;
+        })
+        .sort((a, b) => (b.starred ? 1 : 0) - (a.starred ? 1 : 0));
+    }
+
+    // ---------- Rendering ----------
+    function renderStats() {
+      const total = state.assets.length;
+      const starred = state.assets.filter(a => a.starred).length;
+      let bull = 0, bear = 0, mixed = 0, aligned = 0;
+      state.assets.forEach(a => {
+        const b = computeBias(a);
+        if (b.key === 'BULL') bull++;
+        else if (b.key === 'BEAR') bear++;
+        else mixed++;
+        if (b.aligned) aligned++;
+      });
+
+      document.getElementById('stat-total').textContent = total;
+      document.getElementById('stat-starred').textContent = starred;
+      document.getElementById('stat-bull').textContent = bull;
+      document.getElementById('stat-bull-pct').textContent = total ? `${Math.round((bull / total) * 100)}% of list` : '0%';
+      document.getElementById('stat-bear').textContent = bear;
+      document.getElementById('stat-bear-pct').textContent = total ? `${Math.round((bear / total) * 100)}% of list` : '0%';
+      document.getElementById('stat-aligned').textContent = aligned;
+      document.getElementById('legend-bull').textContent = bull;
+      document.getElementById('legend-bear').textContent = bear;
+      document.getElementById('legend-mixed').textContent = mixed;
+
+      const ctx = document.getElementById('bias-donut-chart').getContext('2d');
+      const dataVals = total ? [bull, bear, mixed] : [0, 0, 1];
+      if (donutChart) {
+        donutChart.data.datasets[0].data = dataVals;
+        donutChart.update();
+      } else {
+        donutChart = new Chart(ctx, {
+          type: 'doughnut',
+          data: {
+            labels: ['Bullish', 'Bearish', 'Mixed / Unset'],
+            datasets: [{
+              data: dataVals,
+              backgroundColor: ['#10b981', '#f43f5e', '#94a3b8'],
+              borderWidth: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '70%',
+            plugins: { legend: { display: false }, tooltip: { enabled: true } }
+          }
+        });
+      }
+    }
+
+    function renderCategoryTabs() {
+      document.querySelectorAll('.cat-tab').forEach(btn => {
+        const active = btn.dataset.cat === state.category;
+        btn.className = active
+          ? 'cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
+          : 'cat-tab shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800';
+      });
+    }
+
+    function renderViewToggle() {
+      const tBtn = document.getElementById('view-table-btn');
+      const cBtn = document.getElementById('view-cards-btn');
+      const isTable = state.viewMode === 'table';
+      tBtn.className = `p-1.5 rounded-md transition ${isTable ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-400'}`;
+      cBtn.className = `p-1.5 rounded-md transition ${!isTable ? 'bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-400'}`;
+      document.getElementById('table-container').classList.toggle('hidden', !isTable);
+      document.getElementById('cards-container').classList.toggle('hidden', isTable);
+    }
+
+    function renderAll() {
+      renderStats();
+      renderCategoryTabs();
+      renderViewToggle();
+
+      const rows = getFilteredAssets();
+      const tbody = document.getElementById('tracker-tbody');
+      const empty = document.getElementById('empty-state');
+      const cards = document.getElementById('cards-container');
+
+      if (!rows.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        cards.innerHTML = `<div class="col-span-full py-12 text-center text-sm text-slate-500">No assets match your current filter.</div>`;
+        lucide.createIcons();
+        return;
+      }
+      empty.classList.add('hidden');
+
+      // Table rows
+      tbody.innerHTML = rows.map(a => {
+        const b = computeBias(a);
+        return `
+          <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+            <td class="py-3 pl-4 pr-1">
+              <button data-star-id="${a.id}" class="star-btn p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-700/60 transition" title="Toggle favorite">
+                <i data-lucide="star" class="w-3.5 h-3.5 ${a.starred ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'}"></i>
+              </button>
+            </td>
+            <td class="py-3 px-2 whitespace-nowrap">
+              <div class="font-mono font-bold text-slate-900 dark:text-white">${a.symbol}</div>
+              <div class="text-[10px] text-slate-400 dark:text-slate-500">${a.category}${a.name ? ' · ' + a.name : ''}</div>
+            </td>
+            <td class="py-3 px-1.5 text-center">${cellButtonHtml(a.id, 'M', a.M)}</td>
+            <td class="py-3 px-1.5 text-center">${cellButtonHtml(a.id, 'W', a.W)}</td>
+            <td class="py-3 px-1.5 text-center">${cellButtonHtml(a.id, 'D', a.D)}</td>
+            <td class="py-3 px-1.5 text-center">${cellButtonHtml(a.id, 'H4', a.H4)}</td>
+            <td class="py-3 px-1.5 text-center">${cellButtonHtml(a.id, 'H1', a.H1)}</td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold tracking-wide ${b.cls}">
+                ${b.aligned ? '<span class="w-1.5 h-1.5 rounded-full bg-current"></span>' : ''}${b.label}
+              </span>
+            </td>
+            <td class="py-3 px-3 hidden xl:table-cell max-w-[200px]">
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate" title="${(a.notes || '').replace(/"/g, '&quot;')}">${a.notes || '—'}</div>
+            </td>
+            <td class="py-3 px-4 text-right whitespace-nowrap">
+              <button data-edit-id="${a.id}" title="Edit notes & details" class="edit-btn p-1.5 rounded-md text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+              <button data-del-id="${a.id}" title="Remove asset" class="del-btn p-1.5 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      // Card grid
+      cards.innerHTML = rows.map(a => {
+        const b = computeBias(a);
+        return `
+          <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 p-4 flex flex-col gap-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <button data-star-id="${a.id}" class="star-btn p-0.5">
+                  <i data-lucide="star" class="w-3.5 h-3.5 ${a.starred ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'}"></i>
+                </button>
+                <div class="min-w-0">
+                  <div class="font-mono font-bold text-sm text-slate-900 dark:text-white truncate">${a.symbol}</div>
+                  <div class="text-[10px] text-slate-400">${a.category}</div>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${b.cls}">${b.label}</span>
+            </div>
+            <div class="grid grid-cols-5 gap-1 text-center">
+              ${TFS.map(tf => `
+                <div>
+                  <div class="text-[9px] font-semibold text-slate-400 mb-1">${tf}</div>
+                  <button data-cycle-id="${a.id}" data-cycle-tf="${tf}" class="bias-btn w-full py-1.5 rounded border font-mono text-[9px] font-bold ${
+                    a[tf] === 'BULL' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30' :
+                    a[tf] === 'BEAR' ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30' :
+                    a[tf] === 'RANGE' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30' :
+                    'bg-slate-100 dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-800'
+                  }">${a[tf] === 'BULL' ? '▲' : a[tf] === 'BEAR' ? '▼' : a[tf] === 'RANGE' ? '●' : '—'}</button>
+                </div>
+              `).join('')}
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 gap-2">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${a.notes || 'No notes yet'}</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <button data-edit-id="${a.id}" class="edit-btn p-1 rounded text-slate-400 hover:text-emerald-500"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                <button data-del-id="${a.id}" class="del-btn p-1 rounded text-slate-400 hover:text-rose-500"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      bindDynamicEvents();
+      lucide.createIcons();
+    }
+
+    function bindDynamicEvents() {
+      document.querySelectorAll('[data-cycle-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.cycleId;
+          const tf = btn.dataset.cycleTf;
+          const asset = state.assets.find(a => a.id === id);
+          if (!asset) return;
+          const nextIdx = (CYCLE_ORDER.indexOf(asset[tf]) + 1) % CYCLE_ORDER.length;
+          asset[tf] = CYCLE_ORDER[nextIdx];
+          asset.updatedAt = new Date().toISOString();
+          saveAssets();
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('.star-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const asset = state.assets.find(a => a.id === btn.dataset.starId);
+          if (!asset) return;
+          asset.starred = !asset.starred;
+          saveAssets();
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('.edit-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const asset = state.assets.find(a => a.id === btn.dataset.editId);
+          if (asset) openAssetModal(asset);
+        });
+      });
+
+      document.querySelectorAll('.del-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.delId;
+          const asset = state.assets.find(a => a.id === id);
+          state.assets = state.assets.filter(a => a.id !== id);
+          saveAssets();
+          renderAll();
+          if (asset) showToast(`Removed ${asset.symbol}`, 'info');
+        });
+      });
+    }
+
+    // ---------- Modal Helpers ----------
+    function openAssetModal(asset = null) {
+      document.getElementById('modal-title').textContent = asset ? `Edit ${asset.symbol}` : 'Add Asset to Watchlist';
+      document.getElementById('edit-id').value = asset ? asset.id : '';
+      document.getElementById('field-symbol').value = asset ? asset.symbol : '';
+      document.getElementById('field-category').value = asset ? asset.category : 'Forex';
+      document.getElementById('field-name').value = asset ? (asset.name || '') : '';
+      TFS.forEach(tf => {
+        document.getElementById(`field-${tf}`).value = asset ? asset[tf] : 'NONE';
+      });
+      document.getElementById('field-notes').value = asset ? (asset.notes || '') : '';
+      document.getElementById('asset-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    // ---------- Event Listeners ----------
+    document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); } catch (e) {}
+      lucide.createIcons();
+    });
+
+    document.querySelectorAll('.cat-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.category = btn.dataset.cat;
+        renderAll();
+      });
+    });
+
+    document.getElementById('search-input').addEventListener('input', e => {
+      state.search = e.target.value;
+      renderAll();
+    });
+
+    document.getElementById('bias-filter').addEventListener('change', e => {
+      state.biasFilter = e.target.value;
+      renderAll();
+    });
+
+    document.getElementById('empty-clear-btn').addEventListener('click', () => {
+      state.category = 'All';
+      state.search = '';
+      state.biasFilter = 'ALL';
+      document.getElementById('search-input').value = '';
+      document.getElementById('bias-filter').value = 'ALL';
+      renderAll();
+    });
+
+    document.getElementById('view-table-btn').addEventListener('click', () => { state.viewMode = 'table'; renderViewToggle(); });
+    document.getElementById('view-cards-btn').addEventListener('click', () => { state.viewMode = 'cards'; renderViewToggle(); });
+
+    document.getElementById('add-asset-btn').addEventListener('click', () => openAssetModal(null));
+    document.getElementById('close-asset-modal').addEventListener('click', () => document.getElementById('asset-modal').classList.add('hidden'));
+    document.getElementById('cancel-asset-modal').addEventListener('click', () => document.getElementById('asset-modal').classList.add('hidden'));
+
+    document.getElementById('asset-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const id = document.getElementById('edit-id').value;
+      const symbol = document.getElementById('field-symbol').value.trim().toUpperCase();
+      if (!symbol) return;
+
+      const payload = {
+        symbol,
+        category: document.getElementById('field-category').value,
+        name: document.getElementById('field-name').value.trim(),
+        M: document.getElementById('field-M').value,
+        W: document.getElementById('field-W').value,
+        D: document.getElementById('field-D').value,
+        H4: document.getElementById('field-H4').value,
+        H1: document.getElementById('field-H1').value,
+        notes: document.getElementById('field-notes').value.trim(),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (id) {
+        const existing = state.assets.find(a => a.id === id);
+        if (existing) Object.assign(existing, payload);
+        showToast(`Updated ${symbol}`);
+      } else {
+        state.assets.unshift({ id: 'a_' + Date.now(), starred: false, ...payload });
+        showToast(`Added ${symbol} to watchlist`);
+      }
+      saveAssets();
+      document.getElementById('asset-modal').classList.add('hidden');
+      renderAll();
+    });
+
+    // Export
+    document.getElementById('export-btn').addEventListener('click', () => document.getElementById('export-modal').classList.remove('hidden'));
+    document.getElementById('close-export-modal').addEventListener('click', () => document.getElementById('export-modal').classList.add('hidden'));
+
+    document.getElementById('do-export-csv').addEventListener('click', () => {
+      const rows = [['Symbol', 'Category', 'Starred', 'M', 'W', 'D', 'H4', 'H1', 'Overall Bias', 'Notes']];
+      state.assets.forEach(a => {
+        const b = computeBias(a);
+        rows.push([a.symbol, a.category, a.starred ? 'Yes' : 'No', a.M, a.W, a.D, a.H4, a.H1, b.label, `"${(a.notes || '').replace(/"/g, '""')}"`]);
+      });
+      const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = 'biastrack-watchlist.csv';
+      document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+      document.getElementById('export-modal').classList.add('hidden');
+      showToast('Exported CSV file');
+    });
+
+    document.getElementById('do-export-json').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state.assets, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = 'biastrack-backup.json';
+      document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+      document.getElementById('export-modal').classList.add('hidden');
+      showToast('Exported JSON backup');
+    });
+
+    // Import JSON
+    document.getElementById('import-trigger-btn').addEventListener('click', () => document.getElementById('import-file-input').click());
+    document.getElementById('import-file-input').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (Array.isArray(data) && data.every(x => x && x.symbol)) {
+            state.assets = data;
+            saveAssets();
+            renderAll();
+            showToast(`Imported ${data.length} assets`);
+          } else {
+            showToast('Invalid JSON backup format', 'error');
+          }
+        } catch (err) {
+          showToast('Could not read JSON file', 'error');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // Reset
+    document.getElementById('reset-btn').addEventListener('click', () => document.getElementById('confirm-modal').classList.remove('hidden'));
+    document.getElementById('cancel-reset-btn').addEventListener('click', () => document.getElementById('confirm-modal').classList.add('hidden'));
+    document.getElementById('confirm-reset-btn').addEventListener('click', () => {
+      state.assets = cloneDefaults();
+      saveAssets();
+      document.getElementById('confirm-modal').classList.add('hidden');
+      renderAll();
+      showToast('Watchlist reset to defaults', 'info');
+    });
+
+    // Load saved theme
+    try {
+      if (localStorage.getItem(THEME_KEY) === 'light') {
+        document.documentElement.classList.remove('dark');
+      }
+    } catch (e) {}
+
+    // ---------- 4-Hour Auto-Update Engine ----------
+    const SYNC_SETTINGS_KEY = 'biastrack_v1_sync_settings';
+    const SYNC_LOG_KEY = 'biastrack_v1_sync_log';
+    const COINGECKO_MAP = { 'BTC/USD': 'bitcoin', 'ETH/USD': 'ethereum', 'SOL/USD': 'solana' };
+
+    function loadSyncSettings() {
+      try {
+        const raw = localStorage.getItem(SYNC_SETTINGS_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { enabled: true, intervalMins: 240, apiKey: '', lastSync: null };
+    }
+
+    function saveSyncSettings() {
+      try { localStorage.setItem(SYNC_SETTINGS_KEY, JSON.stringify(syncState.settings)); } catch (e) {}
+    }
+
+    function loadSyncLog() {
+      try {
+        const raw = localStorage.getItem(SYNC_LOG_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return [];
+    }
+
+    function addSyncLog(message) {
+      const stamp = new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      syncState.log.unshift(`[${stamp}] ${message}`);
+      if (syncState.log.length > 20) syncState.log.length = 20;
+      try { localStorage.setItem(SYNC_LOG_KEY, JSON.stringify(syncState.log)); } catch (e) {}
+      renderSyncLog();
+    }
+
+    const syncState = {
+      settings: loadSyncSettings(),
+      log: loadSyncLog(),
+      countdownTimer: null,
+      lastTriggeredBucket: null
+    };
+
+    function getNextCloseMs(intervalMins) {
+      const now = Date.now();
+      const stepMs = intervalMins * 60 * 1000;
+      return Math.ceil((now + 1000) / stepMs) * stepMs;
+    }
+
+    function formatDuration(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+      const s = String(totalSec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function renderSyncLog() {
+      const list = document.getElementById('sync-log-list');
+      if (!list) return;
+      list.innerHTML = syncState.log.length
+        ? syncState.log.map(line => `<div>${line}</div>`).join('')
+        : '<div>No refreshes logged yet.</div>';
+    }
+
+    function renderSyncUI() {
+      const btn = document.getElementById('toggle-auto-sync-btn');
+      const dot = document.getElementById('sync-dot');
+      if (btn) {
+        btn.textContent = syncState.settings.enabled ? 'Enabled' : 'Paused';
+        btn.className = syncState.settings.enabled
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-600 text-white'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
+      }
+      if (dot) {
+        dot.className = syncState.settings.enabled
+          ? 'w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse'
+          : 'w-1.5 h-1.5 rounded-full bg-slate-400';
+      }
+      if (syncState.settings.lastSync) {
+        const dt = new Date(syncState.settings.lastSync);
+        document.getElementById('last-sync-label').textContent = `Last sync: ${dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      }
+      const footer = document.getElementById('sync-footer-note');
+      if (footer) {
+        footer.textContent = syncState.settings.enabled
+          ? `Auto-update active (every ${syncState.settings.intervalMins === 240 ? '4 hours UTC' : syncState.settings.intervalMins + ' min'}). Keep tab open for automatic checks.`
+          : 'Auto-update paused. Click the 4H timer in the header to re-enable.';
+      }
+      renderSyncLog();
+    }
+
+    async function runMarketBiasUpdate(source = 'auto') {
+      const icon = document.getElementById('refresh-icon');
+      if (icon) icon.classList.add('animate-spin');
+
+      let updatedCount = 0;
+      let notes = [];
+
+      // 1. Public CORS-friendly crypto check (CoinGecko)
+      const cryptoAssets = state.assets.filter(a => COINGECKO_MAP[a.symbol]);
+      if (cryptoAssets.length > 0) {
+        try {
+          const ids = cryptoAssets.map(a => COINGECKO_MAP[a.symbol]).join(',');
+          const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`);
+          if (res.ok) {
+            const data = await res.json();
+            cryptoAssets.forEach(a => {
+              const info = data[COINGECKO_MAP[a.symbol]];
+              if (info && typeof info.usd_24h_change === 'number') {
+                const chg = info.usd_24h_change;
+                a.H4 = chg > 1.0 ? 'BULL' : chg < -1.0 ? 'BEAR' : 'RANGE';
+                a.updatedAt = new Date().toISOString();
+                updatedCount++;
+              }
+            });
+            if (updatedCount > 0) notes.push(`Crypto 4H via CoinGecko (${updatedCount})`);
+          }
+        } catch (err) {
+          notes.push('Crypto feed unreachable');
+        }
+      }
+
+      // 2. Optional Twelve Data API for Forex / Metals / Indices 4H candles
+      const key = (syncState.settings.apiKey || '').trim();
+      if (key) {
+        const fxAssets = state.assets.filter(a => !COINGECKO_MAP[a.symbol]).slice(0, 5);
+        let fxUpdated = 0;
+        for (const a of fxAssets) {
+          try {
+            const sym = a.symbol.includes('/') ? a.symbol : a.symbol;
+            const res = await fetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=4h&outputsize=2&apikey=${encodeURIComponent(key)}`);
+            if (res.ok) {
+              const data = await res.json();
+              if (data && Array.isArray(data.values) && data.values.length >= 2) {
+                const closeNow = parseFloat(data.values[0].close);
+                const closePrev = parseFloat(data.values[1].close);
+                if (!Number.isNaN(closeNow) && !Number.isNaN(closePrev)) {
+                  const diffPct = ((closeNow - closePrev) / closePrev) * 100;
+                  a.H4 = diffPct > 0.05 ? 'BULL' : diffPct < -0.05 ? 'BEAR' : 'RANGE';
+                  a.updatedAt = new Date().toISOString();
+                  fxUpdated++;
+                  updatedCount++;
+                }
+              }
+            }
+          } catch (err) {}
+        }
+        if (fxUpdated > 0) notes.push(`FX/Assets via Twelve Data (${fxUpdated})`);
+      }
+
+      syncState.settings.lastSync = new Date().toISOString();
+      saveSyncSettings();
+      saveAssets();
+      renderAll();
+      renderSyncUI();
+
+      const summary = notes.length
+        ? `${source === 'auto' ? 'Auto' : 'Manual'} sync: ${notes.join(', ')}`
+        : `${source === 'auto' ? '4H Close' : 'Manual'} check logged (add optional API key for live FX candles)`;
+      addSyncLog(summary);
+      showToast(updatedCount > 0 ? `Updated ${updatedCount} asset(s) on 4H refresh` : '4H refresh check complete', updatedCount > 0 ? 'success' : 'info');
+
+      if (icon) setTimeout(() => icon.classList.remove('animate-spin'), 450);
+    }
+
+    function startSyncCountdown() {
+      if (syncState.countdownTimer) clearInterval(syncState.countdownTimer);
+      syncState.countdownTimer = setInterval(() => {
+        const label = document.getElementById('countdown-label');
+        const modalLabel = document.getElementById('sync-next-run-text');
+        if (!syncState.settings.enabled) {
+          if (label) label.textContent = 'PAUSED';
+          if (modalLabel) modalLabel.textContent = 'Auto-refresh is paused';
+          return;
+        }
+        const nextMs = getNextCloseMs(syncState.settings.intervalMins || 240);
+        const rem = nextMs - Date.now();
+        const text = formatDuration(rem);
+        if (label) label.textContent = text;
+        if (modalLabel) modalLabel.textContent = `Next run in ${text}`;
+
+        // Trigger once per candle close bucket
+        const bucket = Math.floor(Date.now() / ((syncState.settings.intervalMins || 240) * 60 * 1000));
+        if (syncState.lastTriggeredBucket === null) {
+          syncState.lastTriggeredBucket = bucket;
+        } else if (bucket > syncState.lastTriggeredBucket) {
+          syncState.lastTriggeredBucket = bucket;
+          runMarketBiasUpdate('auto');
+        }
+      }, 1000);
+    }
+
+    // Wire 4H modal controls
+    document.getElementById('sync-status-btn').addEventListener('click', () => {
+      document.getElementById('sync-interval-select').value = String(syncState.settings.intervalMins || 240);
+      document.getElementById('sync-api-key').value = syncState.settings.apiKey || '';
+      renderSyncUI();
+      document.getElementById('sync-modal').classList.remove('hidden');
+      lucide.createIcons();
+    });
+    document.getElementById('close-sync-modal').addEventListener('click', () => {
+      document.getElementById('sync-modal').classList.add('hidden');
+    });
+    document.getElementById('toggle-auto-sync-btn').addEventListener('click', () => {
+      syncState.settings.enabled = !syncState.settings.enabled;
+      saveSyncSettings();
+      renderSyncUI();
+      showToast(syncState.settings.enabled ? '4H auto-update enabled' : '4H auto-update paused', 'info');
+    });
+    document.getElementById('save-sync-settings-btn').addEventListener('click', () => {
+      syncState.settings.intervalMins = Number(document.getElementById('sync-interval-select').value) || 240;
+      syncState.settings.apiKey = document.getElementById('sync-api-key').value.trim();
+      syncState.lastTriggeredBucket = Math.floor(Date.now() / (syncState.settings.intervalMins * 60 * 1000));
+      saveSyncSettings();
+      renderSyncUI();
+      document.getElementById('sync-modal').classList.add('hidden');
+      showToast('Auto-update settings saved');
+    });
+    document.getElementById('manual-refresh-btn').addEventListener('click', () => runMarketBiasUpdate('manual'));
+    document.getElementById('sync-run-now-btn').addEventListener('click', () => {
+      document.getElementById('sync-modal').classList.add('hidden');
+      runMarketBiasUpdate('manual');
+    });
+
+    // ---------- GitHub Pages Snapshot Loader (./data/latest_bias.json) ----------
+    async function loadRepoSnapshot(showNotice = false) {
+      try {
+        const res = await fetch(`./data/latest_bias.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return 0;
+        const snap = await res.json();
+        if (!snap || !snap.assets || typeof snap.assets !== 'object') return 0;
+        let updated = 0;
+        state.assets.forEach(a => {
+          const remote = snap.assets[a.symbol];
+          if (!remote) return;
+          ['M', 'W', 'D', 'H4', 'H1'].forEach(tf => {
+            if (remote[tf] && ['BULL', 'BEAR', 'RANGE', 'NONE'].includes(remote[tf])) {
+              a[tf] = remote[tf];
+            }
+          });
+          if (remote.updatedAt) a.updatedAt = remote.updatedAt;
+          updated++;
+        });
+        if (snap.updated_at) {
+          syncState.settings.lastSync = snap.updated_at;
+          saveSyncSettings();
+        }
+        if (updated > 0) {
+          saveAssets();
+          renderAll();
+          renderSyncUI();
+          addSyncLog(`Loaded GitHub snapshot (${updated} assets)`);
+          if (showNotice) showToast(`Synced ${updated} asset(s) from GitHub snapshot`);
+        }
+        return updated;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    // Initial render
+    renderAll();
+    renderSyncUI();
+    startSyncCountdown();
+    loadRepoSnapshot(false);
+  </script>
+</body>
+</html>
